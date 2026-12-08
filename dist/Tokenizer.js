@@ -81,6 +81,19 @@ function isASCIIAlpha(c) {
         (c >= CharCodes.UpperA && c <= CharCodes.UpperZ));
 }
 /**
+ * Compare a character against a (lowercase) sequence byte.
+ *
+ * ASCII letters are matched case-insensitively. Every other byte — notably
+ * the `_` in tag names such as `tool_call`, where `c | 0x20` would turn
+ * `0x5f` into `0x7f` — must equal the sequence byte exactly.
+ * @param c Current character code point.
+ * @param sequenceByte Lowercase byte from the matched sequence.
+ * @returns Whether the character matches the sequence byte.
+ */
+function isSequenceByteMatch(c, sequenceByte) {
+    return (c === sequenceByte || (isASCIIAlpha(c) && (c | 0x20) === sequenceByte));
+}
+/**
  * Quote style used for parsed attributes.
  */
 export var QuoteType;
@@ -115,6 +128,9 @@ const Sequences = {
     ScriptEnd: new Uint8Array([0x3c, 0x2f, 0x73, 0x63, 0x72, 0x69, 0x70, 0x74]), // `</script`
     StyleEnd: new Uint8Array([0x3c, 0x2f, 0x73, 0x74, 0x79, 0x6c, 0x65]), // `</style`
     TitleEnd: new Uint8Array([0x3c, 0x2f, 0x74, 0x69, 0x74, 0x6c, 0x65]), // `</title`
+    ToolCallEnd: new Uint8Array([
+        0x3c, 0x2f, 0x74, 0x6f, 0x6f, 0x6c, 0x5f, 0x63, 0x61, 0x6c, 0x6c,
+    ]), // `</tool_call`
     TextareaEnd: new Uint8Array([
         0x3c, 0x2f, 0x74, 0x65, 0x78, 0x74, 0x61, 0x72, 0x65, 0x61,
     ]), // `</textarea`
@@ -227,7 +243,7 @@ export default class Tokenizer {
         const lower = c | 0x20;
         // Still matching — check for an alternate sequence at branch points.
         if (this.sequenceIndex < this.currentSequence.length) {
-            if (lower === this.currentSequence[this.sequenceIndex]) {
+            if (isSequenceByteMatch(c, this.currentSequence[this.sequenceIndex])) {
                 this.sequenceIndex++;
                 return;
             }
@@ -241,6 +257,12 @@ export default class Tokenizer {
                 if (this.currentSequence === Sequences.TitleEnd &&
                     lower === Sequences.TextareaEnd[3]) {
                     this.currentSequence = Sequences.TextareaEnd;
+                    this.sequenceIndex = 4;
+                    return;
+                }
+                if (this.currentSequence === Sequences.TitleEnd &&
+                    lower === Sequences.ToolCallEnd[3]) {
+                    this.currentSequence = Sequences.ToolCallEnd;
                     this.sequenceIndex = 4;
                     return;
                 }
@@ -420,7 +442,7 @@ export default class Tokenizer {
             }
             this.sequenceIndex = 0;
         }
-        if ((c | 0x20) === this.currentSequence[this.sequenceIndex]) {
+        if (isSequenceByteMatch(c, this.currentSequence[this.sequenceIndex])) {
             this.sequenceIndex += 1;
         }
         else if (this.sequenceIndex === 0) {
